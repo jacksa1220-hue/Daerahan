@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Admin Absensi · Ramadhan</title><link rel="stylesheet" href="style.css">
+</head><body>
+<div id="login" class="card" style="max-width:340px;margin:60px auto">
+  <h2 style="margin-top:0;font-size:1.2rem;color:#1b2f6b">Masuk pengurus</h2>
+  <div id="err" class="pesan gagal hide" role="alert"></div>
+  <form id="fl" style="all:unset"><label for="pw">Password</label><input type="password" id="pw" required autofocus><button class="full">Masuk</button></form>
+</div>
+<div id="app" class="hide">
+  <div class="bar"><h1 id="judul">Data kehadiran</h1><button id="unduh">Unduh CSV (Excel)</button><button class="out" id="keluar">Keluar</button></div>
+  <div class="wrap">
+    <div class="card filter">
+      <div><label for="dari">Dari tanggal</label><input type="date" id="dari"></div>
+      <div><label for="sampai">Sampai tanggal</label><input type="date" id="sampai"></div>
+      <div><label for="fd">Desa</label><select id="fd"><option value="">Semua desa</option></select></div>
+      <div><label for="fp">Dapukan</label><select id="fp"><option value="">Semua dapukan</option></select></div>
+      <div><label for="cari">Cari nama / kelompok</label><input id="cari" type="search"></div>
+      <div class="acts"><button class="mini" id="hariini" type="button">Hari ini</button><button class="mini alt" id="reset" type="button">Reset</button><button class="mini alt" id="segar" type="button">Muat ulang</button></div>
+    </div>
+    <div class="rekap" id="rekap"></div>
+    <div class="tbl"><table><thead><tr><th>Waktu input</th><th>Nama</th><th>Kelompok</th><th>Desa</th><th>Dapukan</th><th>Jam hadir</th><th>Kesemangatan</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>
+    <div class="foot"><button class="mini del" id="hapusSemua" type="button">Hapus semua data yang tampil</button></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);let pw='',OPSI=null,ALL=[],VIEW=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(m,p,b){const r=await fetch('/api/'+p,{method:m,headers:{'x-admin-password':pw,'content-type':'application/json'},body:b?JSON.stringify(b):undefined});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Gagal');return j}
+const sem=s=>OPSI.semangat[s]||s;
+async function muat(){const [o,d]=await Promise.all([fetch('/api/opsi').then(r=>r.json()),api('GET','data')]);OPSI=o;ALL=d.rows;
+  if($('fd').options.length<2){o.desa.forEach(k=>$('fd').add(new Option(k,k)));o.dapukan.forEach(k=>$('fp').add(new Option(k,k)))}terapkan()}
+function terapkan(){const d1=$('dari').value,d2=$('sampai').value,fd=$('fd').value,fp=$('fp').value,q=$('cari').value.trim().toLowerCase();
+  VIEW=ALL.filter(r=>{const t=r.w.slice(0,10);return(!d1||t>=d1)&&(!d2||t<=d2)&&(!fd||r.d===fd)&&(!fp||r.p===fp)&&(!q||r.n.toLowerCase().includes(q)||r.k.toLowerCase().includes(q))});render()}
+function kartu(judul,daftar,hitung,nol){const rows=daftar.map(k=>[k,hitung(k)]);if(!nol)rows.sort((a,b)=>b[1]-a[1]);
+  return `<div class="rk"><h3>${judul}</h3><table>${rows.length?rows.map(([k,v])=>`<tr class="${v?'':'nol'}"><td>${esc(k)}</td><td class="n">${v}</td></tr>`).join(''):'<tr><td>-</td><td class="n">0</td></tr>'}</table></div>`}
+function render(){
+  $('judul').textContent=`Data kehadiran (${VIEW.length} dari ${ALL.length})`;
+  const klp=[...new Set(VIEW.map(r=>r.k.trim().toLowerCase()))].map(x=>VIEW.find(r=>r.k.trim().toLowerCase()===x).k.trim());
+  $('rekap').innerHTML=kartu('Per desa',OPSI.desa,k=>VIEW.filter(r=>r.d===k).length,1)+kartu('Per dapukan',OPSI.dapukan,k=>VIEW.filter(r=>r.p===k).length,1)+
+    kartu('Per kelompok',klp,k=>VIEW.filter(r=>r.k.trim().toLowerCase()===k.toLowerCase()).length)+
+    kartu('Kesemangatan',Object.keys(OPSI.semangat).sort((a,b)=>b-a).map(k=>OPSI.semangat[k]),k=>VIEW.filter(r=>sem(r.s)===k).length,1);
+  $('tb').innerHTML=VIEW.length?VIEW.map(r=>`<tr>${[r.w,r.n,r.k,r.d,r.p,r.j,sem(r.s)].map(v=>`<td>${esc(v)}</td>`).join('')}<td><button class="del" data-id="${esc(r.id)}">Hapus</button></td></tr>`).join(''):'<tr><td colspan="8">Tidak ada data.</td></tr>'}
+async function hapus(ids){for(let i=0;i<ids.length;i+=200)await api('DELETE','data',{ids:ids.slice(i,i+200)});
+  const s=new Set(ids);ALL=ALL.filter(r=>!s.has(r.id));terapkan()}
+$('tb').addEventListener('click',async e=>{const b=e.target.closest('.del');if(!b)return;const r=ALL.find(x=>x.id===b.dataset.id);
+  if(r&&confirm(`Hapus data "${r.n}"? Tidak bisa dibatalkan.`))try{await hapus([r.id])}catch(x){alert(x.message)}});
+$('hapusSemua').onclick=async()=>{if(!VIEW.length)return;if(confirm(`Hapus ${VIEW.length} data yang tampil? Tidak bisa dibatalkan. Unduh CSV dulu sebagai cadangan.`))try{await hapus(VIEW.map(r=>r.id))}catch(x){alert(x.message)}};
+['dari','sampai','fd','fp'].forEach(i=>$(i).addEventListener('change',terapkan));$('cari').addEventListener('input',terapkan);
+$('hariini').onclick=()=>{const t=new Date(Date.now()+252e5).toISOString().slice(0,10);$('dari').value=t;$('sampai').value=t;terapkan()};
+$('reset').onclick=()=>{['dari','sampai','fd','fp','cari'].forEach(i=>$(i).value='');terapkan()};
+$('segar').onclick=()=>muat().catch(e=>alert(e.message));
+$('fl').addEventListener('submit',async e=>{e.preventDefault();pw=$('pw').value;
+  try{await muat();$('login').classList.add('hide');$('app').classList.remove('hide')}catch(x){$('err').textContent=x.message;$('err').classList.remove('hide')}});
+const aman=s=>/^[=+\-@]/.test(s)?"'"+s:s,sel=v=>`"${aman(String(v??'')).replace(/"/g,'""')}"`;
+$('unduh').onclick=()=>{const head=['Waktu Input','Nama','Kelompok','Desa','Dapukan','Jam Hadir','Kesemangatan'];
+  const rows=[...VIEW].reverse().map(r=>[r.w,r.n,r.k,r.d,r.p,r.j,sem(r.s)].map(sel).join(','));
+  const csv='\uFEFF'+[head.map(sel).join(','),...rows].join('\r\n');
+  const u=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
+  a.href=u;a.download='absensi-'+new Date().toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(u)};
+$('keluar').onclick=()=>location.reload();
+</script></body></html>
